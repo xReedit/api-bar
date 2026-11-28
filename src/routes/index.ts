@@ -26,6 +26,7 @@ import dashboard_compras from "../controllers/dashboard/compras";
 import dashboard_punto_equilibrio from "../controllers/dashboard/punto-equilibrio";
 import dashboard_promociones_cupones from "../controllers/dashboard/promociones-cupones";
 import dashboard_encuestas from "../controllers/dashboard/encuestas";
+import dashboard_kds from "../controllers/dashboard/kds";
 import dashboard_asistente from "../controllers/dashboard/asistente";
 import push from "../controllers/push";
 
@@ -74,6 +75,8 @@ router.use('/dash-punto-equilibrio', auth, authSedeBody, dashboard_punto_equilib
 router.use('/dash-promociones-cupones', auth, authSedeBody, dashboard_promociones_cupones);
 // valida que cada sede pedida pertenezca al token (los demas dash-* no lo hacen)
 router.use('/dash-encuestas', auth, authSedeBody, dashboard_encuestas);
+// estadisticas de la pantalla de cocina; tambien valida la sede contra el token
+router.use('/dash-kds', auth, authSedeBody, dashboard_kds);
 // Asistente IA del dashboard (docs/PLAN_ASISTENTE_IA.md)
 router.use('/dash-asistente', auth, authSedeBody, dashboard_asistente);
 

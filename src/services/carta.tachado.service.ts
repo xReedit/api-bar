@@ -61,6 +61,10 @@ export const generarCartaTachada = async (
         const modo = resolverCartaTachado(config?.parametros);
         const idx = modo === 'off' ? null : await leerIndice(Number(idsede));
         if (!idx || modo === 'off') return await fallbackLink(idsede, prisma);
+        // El índice debe ser de la carta VIGENTE: si el operador subió otra (o un PDF)
+        // y el reindex del panel no llegó (es best-effort), no se tacha la vieja.
+        const actual = await cartaActual(idsede, prisma);
+        if (!actual || idx.archivo !== actual) return await fallbackLink(idsede, prisma);
 
         // ventana de 5 min: se comparte tal cual, sin recalcular agotados
         const cache = ventana.get(Number(idsede));
@@ -110,12 +114,17 @@ export const generarCartaTachada = async (
 
 export const invalidarVentana = (idsede: number) => { ventana.delete(Number(idsede)); };
 
+const cartaActual = async (idsede: number, prisma: any): Promise<string | null> => {
+    const categoria = await prisma.categoria.findFirst({
+        where: { idsede: Number(idsede), estado: 0, visible_cliente: '1', url_carta: { not: null } },
+        select: { url_carta: true }
+    });
+    return categoria?.url_carta || null;
+};
+
 const fallbackLink = async (idsede: number, prisma: any) => {
     try {
-        const categoria = await prisma.categoria.findFirst({
-            where: { idsede: Number(idsede), estado: 0, visible_cliente: '1', url_carta: { not: null } },
-            select: { url_carta: true }
-        });
-        return { tipo: 'link' as const, link_carta: categoria?.url_carta ? urlCartaBase(categoria.url_carta) : null };
+        const archivo = await cartaActual(idsede, prisma);
+        return { tipo: 'link' as const, link_carta: archivo ? urlCartaBase(archivo) : null };
     } catch { return { tipo: 'link' as const, link_carta: null }; }
 };

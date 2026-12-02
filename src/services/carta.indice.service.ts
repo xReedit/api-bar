@@ -67,7 +67,9 @@ export type ResultadoIndexado = {
     indice: IndiceCarta | null;
     // 'carta_demasiado_larga': la carta supera el tope de líneas y el tachado queda
     // desactivado para esa imagen (el panel se lo explica al operador).
-    motivo?: 'carta_demasiado_larga';
+    // 'carta_pdf': el tachado dibuja sobre una imagen; con la carta en PDF se
+    // desactiva y el bot manda el PDF tal cual (el cliente Baileys lo adjunta).
+    motivo?: 'carta_demasiado_larga' | 'carta_pdf';
     lineas?: number;
     max?: number;
 };
@@ -82,6 +84,12 @@ export const construirIndice = async (idsede: number, prisma: any): Promise<Resu
         });
         const archivo = categoria?.url_carta;
         if (!archivo) return { indice: null };
+        if (/\.pdf$/i.test(archivo)) {
+            // Se borra el índice de la imagen anterior: si quedara, el bot seguiría
+            // mandando la carta VIEJA tachada en vez del PDF nuevo.
+            await borrarIndice(idsede);
+            return { indice: null, motivo: 'carta_pdf' };
+        }
         const etag = await etagCarta(archivo);
         if (!etag) logger.warn('[carta-idx] sin etag de S3 (¿falta permiso HeadObject?), versionado de imagen degradado', idsede);
         // Siempre se re-OCRea y re-empareja: indexar es una acción explícita del panel

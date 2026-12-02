@@ -7,6 +7,7 @@ import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { construirIndice, leerIndice, guardarIndice } from "../services/carta.indice.service";
 import { generarCartaTachada, invalidarVentana } from "../services/carta.tachado.service";
+import { esPdf, optimizarPdfCarta } from "../services/carta.pdf.service";
 import { auth, authSede } from "../middleware/auth";
 import { normalizarTelefono, variantesTelefono } from "../services/telefono";
 import { logger } from '../utils/logger';
@@ -17,9 +18,9 @@ router.get("/", async (req, res) => {
     res.status(200).json({ message: 'Estás conectado al api chat-bot' })
 });
 
-// URL prefirmada para subir imágenes de la carta a S3. Reemplaza las
+// URL prefirmada para subir la carta (imagen o PDF) a S3. Reemplaza las
 // credenciales AWS que vivían en el navegador (panel Piter): ahora las keys
-// están solo en el env del server y la URL solo permite PUT de un jpeg al
+// están solo en el env del server y la URL solo permite PUT de un jpeg o pdf al
 // prefijo files-bot/ por 60 segundos.
 // `auth` por ruta: sin él, cualquiera podía mintear PUTs firmados y pisar
 // cualquier imagen de files-bot/ (incluida la carta que el bot reenvía a los
@@ -27,9 +28,9 @@ router.get("/", async (req, res) => {
 router.post('/presign-upload', auth, async (req, res) => {
     try {
         const safeName = String(req.body?.fileName || '').replace(/[^a-zA-Z0-9._-]/g, '');
-        // Solo imágenes: la URL firmada fija ContentType image/jpeg, pero el nombre
+        // Solo imágenes o PDF: la URL firmada fija el ContentType, pero el nombre
         // también debe serlo (evita colar .html/.js servidos desde el bucket público).
-        if (!safeName || !/\.(jpe?g|png)$/i.test(safeName)) {
+        if (!safeName || !/\.(jpe?g|png|pdf)$/i.test(safeName)) {
             return res.status(400).json({ success: false, error: 'fileName inválido' });
         }
         if (!process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY) {
@@ -45,7 +46,8 @@ router.post('/presign-upload', auth, async (req, res) => {
 
         const uploadUrl = await getSignedUrl(
             s3,
-            new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: 'image/jpeg' }),
+            // el panel debe mandar este mismo Content-Type en el PUT (va firmado)
+            new PutObjectCommand({ Bucket: bucket, Key: key, ContentType: esPdf(safeName) ? 'application/pdf' : 'image/jpeg' }),
             { expiresIn: 60 }
         );
 
@@ -1203,6 +1205,29 @@ const sedeValida = (raw: any): number | null => {
     const n = Number(raw);
     return !Number.isInteger(n) || n <= 0 ? null : n;
 };
+
+// Comprime con Ghostscript la carta PDF de la categoría si supera el umbral.
+// El archivo sale de la BD (categoría de la sede autenticada), nunca del body:
+// así nadie puede pisar PDFs ajenos de files-bot/. Se llama tras guardar la carta.
+router.post('/carta-pdf-optimizar/:idsede/:idcategoria', auth, authSede, async (req: any, res) => {
+    try {
+        const idsede = sedeValida(req.params.idsede);
+        const idcategoria = sedeValida(req.params.idcategoria);
+        if (!idsede || !idcategoria) return res.status(400).json({ success: false, error: 'Parámetros inválidos' });
+
+        const categoria = await prisma.categoria.findFirst({
+            where: { idcategoria, idsede }, select: { url_carta: true }
+        });
+        const archivo = categoria?.url_carta;
+        if (!archivo || !esPdf(archivo)) return res.status(400).json({ success: false, error: 'La carta no es un PDF' });
+
+        const r = await optimizarPdfCarta(archivo);
+        res.status(200).json({ success: true, ...r });
+    } catch (error) {
+        logger.error('Error en carta-pdf-optimizar', error);
+        res.status(500).json({ success: false, error: 'Error al optimizar el PDF' });
+    }
+});
 
 // Indexa (OCR) la carta actual de la sede. Idempotente: si la imagen no cambió, devuelve el índice vigente.
 router.post('/carta-indexar/:idsede', auth, authSede, async (req: any, res) => {

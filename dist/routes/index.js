@@ -54,6 +54,7 @@ var compras_1 = __importDefault(require("../controllers/dashboard/compras"));
 var punto_equilibrio_1 = __importDefault(require("../controllers/dashboard/punto-equilibrio"));
 var promociones_cupones_1 = __importDefault(require("../controllers/dashboard/promociones-cupones"));
 var encuestas_1 = __importDefault(require("../controllers/dashboard/encuestas"));
+var kds_1 = __importDefault(require("../controllers/dashboard/kds"));
 var asistente_1 = __importDefault(require("../controllers/dashboard/asistente"));
 var push_1 = __importDefault(require("../controllers/push"));
 var router = express.Router();
@@ -97,6 +98,8 @@ router.use('/dash-punto-equilibrio', auth_1.auth, auth_1.authSedeBody, punto_equ
 router.use('/dash-promociones-cupones', auth_1.auth, auth_1.authSedeBody, promociones_cupones_1["default"]);
 // valida que cada sede pedida pertenezca al token (los demas dash-* no lo hacen)
 router.use('/dash-encuestas', auth_1.auth, auth_1.authSedeBody, encuestas_1["default"]);
+// estadisticas de la pantalla de cocina; tambien valida la sede contra el token
+router.use('/dash-kds', auth_1.auth, auth_1.authSedeBody, kds_1["default"]);
 // Asistente IA del dashboard (docs/PLAN_ASISTENTE_IA.md)
 router.use('/dash-asistente', auth_1.auth, auth_1.authSedeBody, asistente_1["default"]);
 // push notifications (Web Push VAPID)

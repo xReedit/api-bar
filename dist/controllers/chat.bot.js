@@ -86,6 +86,7 @@ var client_s3_1 = require("@aws-sdk/client-s3");
 var s3_request_presigner_1 = require("@aws-sdk/s3-request-presigner");
 var carta_indice_service_1 = require("../services/carta.indice.service");
 var carta_tachado_service_1 = require("../services/carta.tachado.service");
+var carta_pdf_service_1 = require("../services/carta.pdf.service");
 var auth_1 = require("../middleware/auth");
 var telefono_1 = require("../services/telefono");
 var logger_1 = require("../utils/logger");
@@ -96,9 +97,9 @@ router.get("/", function (req, res) { return __awaiter(void 0, void 0, void 0, f
         return [2 /*return*/];
     });
 }); });
-// URL prefirmada para subir imágenes de la carta a S3. Reemplaza las
+// URL prefirmada para subir la carta (imagen o PDF) a S3. Reemplaza las
 // credenciales AWS que vivían en el navegador (panel Piter): ahora las keys
-// están solo en el env del server y la URL solo permite PUT de un jpeg al
+// están solo en el env del server y la URL solo permite PUT de un jpeg o pdf al
 // prefijo files-bot/ por 60 segundos.
 // `auth` por ruta: sin él, cualquiera podía mintear PUTs firmados y pisar
 // cualquier imagen de files-bot/ (incluida la carta que el bot reenvía a los
@@ -111,9 +112,9 @@ router.post('/presign-upload', auth_1.auth, function (req, res) { return __await
             case 0:
                 _b.trys.push([0, 2, , 3]);
                 safeName = String(((_a = req.body) === null || _a === void 0 ? void 0 : _a.fileName) || '').replace(/[^a-zA-Z0-9._-]/g, '');
-                // Solo imágenes: la URL firmada fija ContentType image/jpeg, pero el nombre
+                // Solo imágenes o PDF: la URL firmada fija el ContentType, pero el nombre
                 // también debe serlo (evita colar .html/.js servidos desde el bucket público).
-                if (!safeName || !/\.(jpe?g|png)$/i.test(safeName)) {
+                if (!safeName || !/\.(jpe?g|png|pdf)$/i.test(safeName)) {
                     return [2 /*return*/, res.status(400).json({ success: false, error: 'fileName inválido' })];
                 }
                 if (!process.env.AWS_ACCESS_KEY_ID || !process.env.AWS_SECRET_ACCESS_KEY) {
@@ -124,7 +125,9 @@ router.post('/presign-upload', auth_1.auth, function (req, res) { return __await
                 region = process.env.AWS_REGION || 'us-east-2';
                 s3 = new client_s3_1.S3Client({ region: region });
                 key = "files-bot/".concat(safeName);
-                return [4 /*yield*/, (0, s3_request_presigner_1.getSignedUrl)(s3, new client_s3_1.PutObjectCommand({ Bucket: bucket, Key: key, ContentType: 'image/jpeg' }), { expiresIn: 60 })];
+                return [4 /*yield*/, (0, s3_request_presigner_1.getSignedUrl)(s3, 
+                    // el panel debe mandar este mismo Content-Type en el PUT (va firmado)
+                    new client_s3_1.PutObjectCommand({ Bucket: bucket, Key: key, ContentType: (0, carta_pdf_service_1.esPdf)(safeName) ? 'application/pdf' : 'image/jpeg' }), { expiresIn: 60 })];
             case 1:
                 uploadUrl = _b.sent();
                 res.status(200).json({
@@ -1519,9 +1522,44 @@ var sedeValida = function (raw) {
     var n = Number(raw);
     return !Number.isInteger(n) || n <= 0 ? null : n;
 };
+// Comprime con Ghostscript la carta PDF de la categoría si supera el umbral.
+// El archivo sale de la BD (categoría de la sede autenticada), nunca del body:
+// así nadie puede pisar PDFs ajenos de files-bot/. Se llama tras guardar la carta.
+router.post('/carta-pdf-optimizar/:idsede/:idcategoria', auth_1.auth, auth_1.authSede, function (req, res) { return __awaiter(void 0, void 0, void 0, function () {
+    var idsede, idcategoria, categoria, archivo, r, error_11;
+    return __generator(this, function (_a) {
+        switch (_a.label) {
+            case 0:
+                _a.trys.push([0, 3, , 4]);
+                idsede = sedeValida(req.params.idsede);
+                idcategoria = sedeValida(req.params.idcategoria);
+                if (!idsede || !idcategoria)
+                    return [2 /*return*/, res.status(400).json({ success: false, error: 'Parámetros inválidos' })];
+                return [4 /*yield*/, prisma_1["default"].categoria.findFirst({
+                        where: { idcategoria: idcategoria, idsede: idsede }, select: { url_carta: true }
+                    })];
+            case 1:
+                categoria = _a.sent();
+                archivo = categoria === null || categoria === void 0 ? void 0 : categoria.url_carta;
+                if (!archivo || !(0, carta_pdf_service_1.esPdf)(archivo))
+                    return [2 /*return*/, res.status(400).json({ success: false, error: 'La carta no es un PDF' })];
+                return [4 /*yield*/, (0, carta_pdf_service_1.optimizarPdfCarta)(archivo)];
+            case 2:
+                r = _a.sent();
+                res.status(200).json(__assign({ success: true }, r));
+                return [3 /*break*/, 4];
+            case 3:
+                error_11 = _a.sent();
+                logger_1.logger.error('Error en carta-pdf-optimizar', error_11);
+                res.status(500).json({ success: false, error: 'Error al optimizar el PDF' });
+                return [3 /*break*/, 4];
+            case 4: return [2 /*return*/];
+        }
+    });
+}); });
 // Indexa (OCR) la carta actual de la sede. Idempotente: si la imagen no cambió, devuelve el índice vigente.
 router.post('/carta-indexar/:idsede', auth_1.auth, auth_1.authSede, function (req, res) { return __awaiter(void 0, void 0, void 0, function () {
-    var idsede, r, error_11;
+    var idsede, r, error_12;
     return __generator(this, function (_a) {
         switch (_a.label) {
             case 0:
@@ -1539,8 +1577,8 @@ router.post('/carta-indexar/:idsede', auth_1.auth, auth_1.authSede, function (re
                 res.status(200).json(__assign({ success: !!r.indice, indice: r.indice }, (r.motivo ? { motivo: r.motivo, lineas: r.lineas, max: r.max } : {})));
                 return [3 /*break*/, 3];
             case 2:
-                error_11 = _a.sent();
-                logger_1.logger.error('Error en carta-indexar', error_11);
+                error_12 = _a.sent();
+                logger_1.logger.error('Error en carta-indexar', error_12);
                 res.status(500).send({ error: 'Error al indexar la carta' });
                 return [3 /*break*/, 3];
             case 3: return [2 /*return*/];
@@ -1548,7 +1586,7 @@ router.post('/carta-indexar/:idsede', auth_1.auth, auth_1.authSede, function (re
     });
 }); });
 router.get('/carta-indice/:idsede', auth_1.auth, auth_1.authSede, function (req, res) { return __awaiter(void 0, void 0, void 0, function () {
-    var idsede, indice, error_12;
+    var idsede, indice, error_13;
     return __generator(this, function (_a) {
         switch (_a.label) {
             case 0:
@@ -1562,8 +1600,8 @@ router.get('/carta-indice/:idsede', auth_1.auth, auth_1.authSede, function (req,
                 res.status(200).json({ success: true, indice: indice });
                 return [3 /*break*/, 3];
             case 2:
-                error_12 = _a.sent();
-                logger_1.logger.error('Error en carta-indice', error_12);
+                error_13 = _a.sent();
+                logger_1.logger.error('Error en carta-indice', error_13);
                 res.status(500).send({ error: 'Error al leer el indice' });
                 return [3 /*break*/, 3];
             case 3: return [2 /*return*/];
@@ -1572,7 +1610,7 @@ router.get('/carta-indice/:idsede', auth_1.auth, auth_1.authSede, function (req,
 }); });
 // Modo manual: el operador marca/desmarca agotados por texto de línea. Reemplaza el set completo.
 router.put('/carta-agotados/:idsede', auth_1.auth, auth_1.authSede, function (req, res) { return __awaiter(void 0, void 0, void 0, function () {
-    var idsede, recibidos, textos_1, idx, actualizado, ok, error_13;
+    var idsede, recibidos, textos_1, idx, actualizado, ok, error_14;
     var _a;
     return __generator(this, function (_b) {
         switch (_b.label) {
@@ -1599,8 +1637,8 @@ router.put('/carta-agotados/:idsede', auth_1.auth, auth_1.authSede, function (re
                 res.status(200).json({ success: ok });
                 return [3 /*break*/, 4];
             case 3:
-                error_13 = _b.sent();
-                logger_1.logger.error('Error en carta-agotados', error_13);
+                error_14 = _b.sent();
+                logger_1.logger.error('Error en carta-agotados', error_14);
                 res.status(500).send({ error: 'Error al guardar agotados' });
                 return [3 /*break*/, 4];
             case 4: return [2 /*return*/];
@@ -1609,7 +1647,7 @@ router.put('/carta-agotados/:idsede', auth_1.auth, auth_1.authSede, function (re
 }); });
 // Preview para el panel: fuerza regeneración inmediata (sin esperar la ventana)
 router.get('/carta-preview/:idsede', auth_1.auth, auth_1.authSede, function (req, res) { return __awaiter(void 0, void 0, void 0, function () {
-    var idsede, r, error_14;
+    var idsede, r, error_15;
     return __generator(this, function (_a) {
         switch (_a.label) {
             case 0:
@@ -1624,8 +1662,8 @@ router.get('/carta-preview/:idsede', auth_1.auth, auth_1.authSede, function (req
                 res.status(200).json(__assign({ success: true }, r));
                 return [3 /*break*/, 3];
             case 2:
-                error_14 = _a.sent();
-                logger_1.logger.error('Error en carta-preview', error_14);
+                error_15 = _a.sent();
+                logger_1.logger.error('Error en carta-preview', error_15);
                 res.status(500).send({ error: 'Error al generar preview' });
                 return [3 /*break*/, 3];
             case 3: return [2 /*return*/];

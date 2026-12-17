@@ -105,11 +105,11 @@ exports.obtenerAgotados = obtenerAgotados;
 var ventana = new Map();
 var VENTANA_MS = 5 * 60 * 1000;
 var generarCartaTachada = function (idsede, prisma) { return __awaiter(void 0, void 0, void 0, function () {
-    var config, modo, idx, _a, cache, lineasAgotadas, nombres, hash, key, url, base, baseBuf, img, meta, W, H, overlay, buf, s3, e_1;
+    var config, modo, idx, _a, actual, cache, lineasAgotadas, nombres, hash, key, url, base, baseBuf, img, meta, W, H, overlay, buf, s3, e_1;
     return __generator(this, function (_b) {
         switch (_b.label) {
             case 0:
-                _b.trys.push([0, 13, , 15]);
+                _b.trys.push([0, 16, , 18]);
                 return [4 /*yield*/, prisma.sede_costo_delivery.findFirst({
                         where: { idsede: Number(idsede), estado: '0' }, select: { parametros: true }
                     })];
@@ -128,13 +128,19 @@ var generarCartaTachada = function (idsede, prisma) { return __awaiter(void 0, v
                 if (!(!idx || modo === 'off')) return [3 /*break*/, 6];
                 return [4 /*yield*/, fallbackLink(idsede, prisma)];
             case 5: return [2 /*return*/, _b.sent()];
-            case 6:
+            case 6: return [4 /*yield*/, cartaActual(idsede, prisma)];
+            case 7:
+                actual = _b.sent();
+                if (!(!actual || idx.archivo !== actual)) return [3 /*break*/, 9];
+                return [4 /*yield*/, fallbackLink(idsede, prisma)];
+            case 8: return [2 /*return*/, _b.sent()];
+            case 9:
                 cache = ventana.get(Number(idsede));
                 if (cache && Date.now() - cache.en < VENTANA_MS) {
                     return [2 /*return*/, { tipo: 'imagen', imagen_url: cache.url, agotados: cache.agotados }];
                 }
                 return [4 /*yield*/, (0, exports.obtenerAgotados)(Number(idsede), modo, idx, prisma)];
-            case 7:
+            case 10:
                 lineasAgotadas = _b.sent();
                 nombres = lineasAgotadas.map(function (l) { return l.texto; });
                 hash = (0, exports.hashAgotados)(__spreadArray([idx.etag], nombres, true));
@@ -143,16 +149,16 @@ var generarCartaTachada = function (idsede, prisma) { return __awaiter(void 0, v
                 return [4 /*yield*/, axios_1["default"].get((0, carta_indice_service_1.urlCartaBase)(idx.archivo), {
                         responseType: 'arraybuffer', timeout: 15000, maxContentLength: 20 * 1024 * 1024
                     })];
-            case 8:
+            case 11:
                 base = _b.sent();
                 return [4 /*yield*/, (0, sharp_1["default"])(Buffer.from(base.data), { failOn: 'none' })
                         .resize({ width: 1600, withoutEnlargement: true })
                         .toBuffer()];
-            case 9:
+            case 12:
                 baseBuf = _b.sent();
                 img = (0, sharp_1["default"])(baseBuf);
                 return [4 /*yield*/, img.metadata()];
-            case 10:
+            case 13:
                 meta = _b.sent();
                 W = meta.width || idx.width, H = meta.height || idx.height;
                 if (nombres.length) {
@@ -160,39 +166,50 @@ var generarCartaTachada = function (idsede, prisma) { return __awaiter(void 0, v
                     img = img.composite([{ input: overlay }]);
                 }
                 return [4 /*yield*/, img.jpeg({ quality: 82 }).toBuffer()];
-            case 11:
+            case 14:
                 buf = _b.sent();
                 s3 = new client_s3_1.S3Client({ region: region() });
                 return [4 /*yield*/, s3.send(new client_s3_1.PutObjectCommand({ Bucket: bucket(), Key: key, Body: buf, ContentType: 'image/jpeg' }))];
-            case 12:
+            case 15:
                 _b.sent();
                 ventana.set(Number(idsede), { hash: hash, url: url, agotados: nombres, en: Date.now() });
                 return [2 /*return*/, { tipo: 'imagen', imagen_url: url, agotados: nombres }];
-            case 13:
+            case 16:
                 e_1 = _b.sent();
                 logger_1.logger.error('[carta-tachado] fallo, fallback a link', e_1);
                 return [4 /*yield*/, fallbackLink(idsede, prisma)];
-            case 14: return [2 /*return*/, _b.sent()];
-            case 15: return [2 /*return*/];
+            case 17: return [2 /*return*/, _b.sent()];
+            case 18: return [2 /*return*/];
         }
     });
 }); };
 exports.generarCartaTachada = generarCartaTachada;
 var invalidarVentana = function (idsede) { ventana["delete"](Number(idsede)); };
 exports.invalidarVentana = invalidarVentana;
+var cartaActual = function (idsede, prisma) { return __awaiter(void 0, void 0, void 0, function () {
+    var categoria;
+    return __generator(this, function (_a) {
+        switch (_a.label) {
+            case 0: return [4 /*yield*/, prisma.categoria.findFirst({
+                    where: { idsede: Number(idsede), estado: 0, visible_cliente: '1', url_carta: { not: null } },
+                    select: { url_carta: true }
+                })];
+            case 1:
+                categoria = _a.sent();
+                return [2 /*return*/, (categoria === null || categoria === void 0 ? void 0 : categoria.url_carta) || null];
+        }
+    });
+}); };
 var fallbackLink = function (idsede, prisma) { return __awaiter(void 0, void 0, void 0, function () {
-    var categoria, _a;
+    var archivo, _a;
     return __generator(this, function (_b) {
         switch (_b.label) {
             case 0:
                 _b.trys.push([0, 2, , 3]);
-                return [4 /*yield*/, prisma.categoria.findFirst({
-                        where: { idsede: Number(idsede), estado: 0, visible_cliente: '1', url_carta: { not: null } },
-                        select: { url_carta: true }
-                    })];
+                return [4 /*yield*/, cartaActual(idsede, prisma)];
             case 1:
-                categoria = _b.sent();
-                return [2 /*return*/, { tipo: 'link', link_carta: (categoria === null || categoria === void 0 ? void 0 : categoria.url_carta) ? (0, carta_indice_service_1.urlCartaBase)(categoria.url_carta) : null }];
+                archivo = _b.sent();
+                return [2 /*return*/, { tipo: 'link', link_carta: archivo ? (0, carta_indice_service_1.urlCartaBase)(archivo) : null }];
             case 2:
                 _a = _b.sent();
                 return [2 /*return*/, { tipo: 'link', link_carta: null }];

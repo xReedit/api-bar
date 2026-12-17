@@ -159,7 +159,7 @@ var construirIndice = function (idsede, prisma) { return __awaiter(void 0, void 
     return __generator(this, function (_a) {
         switch (_a.label) {
             case 0:
-                _a.trys.push([0, 9, , 10]);
+                _a.trys.push([0, 11, , 12]);
                 return [4 /*yield*/, prisma.categoria.findFirst({
                         where: { idsede: Number(idsede), estado: 0, visible_cliente: '1', url_carta: { not: null } },
                         select: { url_carta: true }
@@ -169,33 +169,42 @@ var construirIndice = function (idsede, prisma) { return __awaiter(void 0, void 
                 archivo = categoria === null || categoria === void 0 ? void 0 : categoria.url_carta;
                 if (!archivo)
                     return [2 /*return*/, { indice: null }];
-                return [4 /*yield*/, etagCarta(archivo)];
+                if (!/\.pdf$/i.test(archivo)) return [3 /*break*/, 3];
+                // Se borra el índice de la imagen anterior: si quedara, el bot seguiría
+                // mandando la carta VIEJA tachada en vez del PDF nuevo.
+                return [4 /*yield*/, borrarIndice(idsede)];
             case 2:
+                // Se borra el índice de la imagen anterior: si quedara, el bot seguiría
+                // mandando la carta VIEJA tachada en vez del PDF nuevo.
+                _a.sent();
+                return [2 /*return*/, { indice: null, motivo: 'carta_pdf' }];
+            case 3: return [4 /*yield*/, etagCarta(archivo)];
+            case 4:
                 etag = _a.sent();
                 if (!etag)
                     logger_1.logger.warn('[carta-idx] sin etag de S3 (¿falta permiso HeadObject?), versionado de imagen degradado', idsede);
                 return [4 /*yield*/, (0, exports.leerIndice)(idsede)];
-            case 3:
+            case 5:
                 previo = _a.sent();
                 return [4 /*yield*/, (0, carta_ocr_service_1.detectarTexto)((0, exports.urlCartaBase)(archivo))];
-            case 4:
+            case 6:
                 respuesta = _a.sent();
                 extraido = respuesta ? (0, carta_ocr_service_1.extraerLineas)(respuesta) : null;
                 if (!extraido)
                     return [2 /*return*/, { indice: null }];
                 max = (0, exports.maxLineasCarta)();
-                if (!(extraido.lineas.length > max)) return [3 /*break*/, 6];
+                if (!(extraido.lineas.length > max)) return [3 /*break*/, 8];
                 // Carta demasiado larga: se borra el índice previo para que un índice de una
                 // carta anterior (corta) no tache posiciones equivocadas sobre la imagen nueva.
                 return [4 /*yield*/, borrarIndice(idsede)];
-            case 5:
+            case 7:
                 // Carta demasiado larga: se borra el índice previo para que un índice de una
                 // carta anterior (corta) no tache posiciones equivocadas sobre la imagen nueva.
                 _a.sent();
                 logger_1.logger.warn("[carta-idx] carta demasiado larga (".concat(extraido.lineas.length, " lineas > ").concat(max, "), tachado desactivado"), idsede);
                 return [2 /*return*/, { indice: null, motivo: 'carta_demasiado_larga', lineas: extraido.lineas.length, max: max }];
-            case 6: return [4 /*yield*/, (0, menu_stock_1.itemsDelMenu)(prisma, idsede)];
-            case 7:
+            case 8: return [4 /*yield*/, (0, menu_stock_1.itemsDelMenu)(prisma, idsede)];
+            case 9:
                 items = _a.sent();
                 agotadosPrevios_1 = new Set(((previo === null || previo === void 0 ? void 0 : previo.lineas) || []).filter(function (l) { return l.agotado; }).map(function (l) { return l.texto; }));
                 lineas = (0, carta_match_service_1.matchLineas)(extraido.lineas, items || []).map(function (l) { return (__assign(__assign({}, l), { agotado: agotadosPrevios_1.has(l.texto) })); });
@@ -206,14 +215,14 @@ var construirIndice = function (idsede, prisma) { return __awaiter(void 0, void 
                     actualizado: new Date().toISOString()
                 };
                 return [4 /*yield*/, (0, exports.guardarIndice)(idsede, idx)];
-            case 8:
+            case 10:
                 _a.sent();
                 return [2 /*return*/, { indice: idx }];
-            case 9:
+            case 11:
                 e_2 = _a.sent();
                 logger_1.logger.error('[carta-idx] construir fallo', e_2);
                 return [2 /*return*/, { indice: null }];
-            case 10: return [2 /*return*/];
+            case 12: return [2 /*return*/];
         }
     });
 }); };
